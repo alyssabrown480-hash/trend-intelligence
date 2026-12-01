@@ -396,6 +396,10 @@
 
   .pdf-btn{position:absolute;top:18px;right:58px;z-index:3;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;font-weight:600;cursor:pointer;}
   .filter-lbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:6px;align-self:center;}
+  .pdf-menu{position:fixed;z-index:3000;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:10px;display:flex;flex-direction:column;gap:6px;min-width:190px;}
+  .pdf-menu-t{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:2px 6px 4px;}
+  .pdf-menu button{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer;text-align:left;}
+  .pdf-menu button:hover{border-color:var(--accent);color:var(--accent);}
   .pdf-btn:hover{border-color:var(--accent);color:var(--accent);}
 </style>
 <link rel="preconnect" href="https://pub-94dbc1b9f3ca457aac2b6d328649e093.r2.dev">
@@ -2219,11 +2223,11 @@ async function pdfSave(blob,filename){
 function pdfAddBtn(){
   const mb=document.getElementById('modalBody'); if(!mb||!mb.firstElementChild||mb.querySelector(':scope > .pdf-btn')) return;
   const b=document.createElement('button'); b.className='pdf-btn'; b.type='button'; b.innerHTML='&#8681; Download PDF';
-  b.onclick=e=>{ e.stopPropagation(); pdfDownload(mb,b); }; mb.insertBefore(b,mb.firstChild);
+  b.onclick=e=>{ e.stopPropagation(); pdfMenu(mb,b); }; mb.insertBefore(b,mb.firstChild);
 }
 (function(){ const mb=document.getElementById('modalBody'); if(mb) new MutationObserver(()=>pdfAddBtn()).observe(mb,{childList:true}); })();
 function pdfBlocks(root){
-  const out=[]; const SKIP='.pdf-btn,.close-btn,.m-tabs,.page-tabs,button,script,style,input,select,textarea,label.rw-lbl,.pal-strip,.lightbox';
+  const out=[]; const SKIP='[data-panel=evidence],.ev-row,.ts-ev,.pdf-btn,.close-btn,.m-tabs,.page-tabs,button,script,style,input,select,textarea,label.rw-lbl,.pal-strip,.lightbox';
   const isHead=el=>/^H[1-6]$/.test(el.tagName)||el.classList.contains('rep-group')||el.classList.contains('nx-new-h');
   const cap=img=>{ const it=img.closest('.gallery-item,.fig,figure,.ev-row,.rep-item,.step,.nx-step'); let c='';
     if(it){ const t=it.querySelector('.gallery-caption,figcaption,.cap,.t,.name,.credit'); if(t) c=t.textContent.trim(); }
@@ -2241,6 +2245,7 @@ function pdfBlocks(root){
     if(!blockKid){ const tags=[...el.children].filter(k=>k.tagName==='SPAN'&&k.textContent.trim());
       let txt=(tags.length>1&&tags.length===el.children.length)?[...new Set(tags.map(k=>k.textContent.trim()))].join(' · '):el.textContent.replace(/\s+/g,' ').trim(); if(!txt) return;
       txt=txt.replace(/\s*(Click|Tap) (an item|a photo|any [a-z]+)[^.]*\./gi,'').trim(); if(!txt) return;
+      if(/^(Market Evidence|Related finds from Retail Watch|Seen on the trade show floor|Supports these dashboard trends)/i.test(txt)) return;
       const host=el.closest('.gallery-item,.ev-row');
       if(el.classList.contains('m-title')) out.push({t:'title',text:txt});
       else if(host&&host.querySelector('img')) return;
@@ -2254,13 +2259,36 @@ function pdfBlocks(root){
 }
 function pdfImgData(src){
   /* R2 photos: ask for a fresh copy with CORS (a cache-busting query keeps the browser from reusing the copy it loaded for the page without CORS) */
-  if(!/^data:|^blob:/.test(src)){ const u=src+(src.indexOf('?')<0?'?':'&')+'pdf=1';
-    return fetch(u,{mode:'cors',cache:'no-store'}).then(r=>r.ok?r.blob():null).then(b=>b?pdfImgData(URL.createObjectURL(b)):null).catch(()=>null); }
+  if(!/^data:|^blob:/.test(src)){
+    /* try the address as shown, then with/without the bucket folder and other extensions (same recovery the page uses) */
+    const clean=src.split('?')[0], B=(typeof NX_IMG_BASE!=='undefined'?NX_IMG_BASE:''), FOLD='faf-website-images/';
+    let cands=[clean];
+    if(B&&clean.indexOf(B)===0){ const rest=clean.slice(B.length); cands.push(rest.indexOf(FOLD)===0?B+rest.slice(FOLD.length):B+FOLD+rest); }
+    if(typeof nxR2Alts==='function') cands.slice().forEach(c=>{ try{ cands=cands.concat(nxR2Alts(c)); }catch(e){} });
+    cands=[...new Set(cands)];
+    return (async()=>{ for(const c of cands){ try{ const r=await fetch(c+'?pdf=1',{mode:'cors',cache:'no-store'}); if(r.ok){ const b=await r.blob(); if(b.size) return pdfImgData(URL.createObjectURL(b)); } }catch(e){} } return null; })(); }
   return new Promise(res=>{ const im=new Image();
   im.onload=()=>{ try{ const m=900, sc=Math.min(1,m/Math.max(im.naturalWidth,im.naturalHeight)); const c=document.createElement('canvas'); c.width=Math.max(1,Math.round(im.naturalWidth*sc)); c.height=Math.max(1,Math.round(im.naturalHeight*sc));
     const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(im,0,0,c.width,c.height); res({d:c.toDataURL('image/jpeg',0.82),w:c.width,h:c.height}); }catch(e){ res(null); } };
   im.onerror=()=>res(null); im.src=src; }); }
-async function pdfDownload(root,btn){
+function pdfMenu(root,btn){
+  const old=document.getElementById('pdf-menu'); if(old){ old.remove(); return; }
+  const m=document.createElement('div'); m.id='pdf-menu'; m.className='pdf-menu';
+  m.innerHTML='<div class="pdf-menu-t">Save this as a PDF</div><button type="button" data-a="save">&#8681; Download PDF</button><button type="button" data-a="print">&#128424; Print PDF</button>';
+  const r=btn.getBoundingClientRect(); m.style.top=(r.bottom+8)+'px'; m.style.right=Math.max(8,window.innerWidth-r.right)+'px';
+  document.body.appendChild(m);
+  const close=()=>{ m.remove(); document.removeEventListener('click',outside,true); };
+  const outside=e=>{ if(!m.contains(e.target)&&e.target!==btn) close(); };
+  setTimeout(()=>document.addEventListener('click',outside,true),0);
+  m.querySelectorAll('button').forEach(x=>x.onclick=e=>{ e.stopPropagation(); close(); pdfDownload(root,btn,x.dataset.a); });
+}
+function pdfPrint(blob){
+  const url=URL.createObjectURL(blob);
+  const f=document.createElement('iframe'); f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+  f.src=url; document.body.appendChild(f);
+  f.onload=()=>{ setTimeout(()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ const w=window.open(url,'_blank'); if(!w) alert('Your browser blocked printing here. Use Download PDF, then print the file.'); } },300); setTimeout(()=>{ f.remove(); URL.revokeObjectURL(url); },120000); };
+}
+async function pdfDownload(root,btn,action){
   const label=btn.innerHTML; btn.disabled=true; btn.innerHTML='Preparing PDF…';
   try{
     const blocks=pdfBlocks(root); const imgs=blocks.filter(b=>b.t==='img');
@@ -2292,7 +2320,7 @@ async function pdfDownload(root,btn){
       i++;
     }
     const name=(title||'FAF Dashboard').replace(/[\\/:*?"<>|]+/g,'').trim()||'FAF Dashboard';
-    await pdfSave(doc.output(),name+'.pdf');
+    if(action==='print') pdfPrint(doc.output()); else await pdfSave(doc.output(),name+'.pdf');
     if(missing) setTimeout(()=>alert(missing+' photo'+(missing>1?'s':'')+' could not be added to the PDF. On your own site, the R2 bucket needs to allow your site in its CORS settings for photos to be included.'),300);
   }catch(e){ alert('Sorry, the PDF could not be created ('+(e&&e.message||e)+').'); }
   btn.disabled=false; btn.innerHTML=label;
