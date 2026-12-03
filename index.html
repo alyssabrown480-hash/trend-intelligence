@@ -69,7 +69,8 @@
   .modal-overlay{display:none;position:fixed;inset:0;background:rgba(20,26,36,.6);z-index:200;align-items:flex-start;justify-content:center;padding:40px 20px;overflow-y:auto;}
   .modal-overlay.open{display:flex;}
   .modal{background:var(--surface);border-radius:var(--radius);max-width:780px;width:100%;position:relative;padding:34px 36px 30px;box-shadow:var(--shadow);}
-  .modal .close-btn{all:unset;position:absolute;top:16px;right:18px;cursor:pointer;font-size:20px;color:var(--ink-faint);padding:4px 8px;border-radius:6px;}
+  .modal .back-btn{all:unset;cursor:pointer;display:inline-block;font-size:12.5px;font-weight:600;color:var(--ink-faint);margin:0 0 10px;padding:4px 8px 4px 0;}.back-btn:hover{color:var(--ink);}
+  .close-btn{all:unset;position:absolute;top:16px;right:18px;cursor:pointer;font-size:20px;color:var(--ink-faint);padding:4px 8px;border-radius:6px;}
   .modal .close-btn:hover{background:var(--accent-soft);color:var(--ink);}
   .modal h3.m-title{font-family:'Playfair Display',serif;font-size:23px;font-weight:600;margin:0 0 8px;padding-right:30px;}
   .m-meta-row{display:flex;gap:8px;margin-bottom:14px;}
@@ -1678,23 +1679,27 @@ function csRelated(t){
   if(!out.length) return '';
   return `<div class="rep-group">Supports these dashboard trends</div>`+out.map(o=>`<div class="ev-row"${o.idx>=0?` onclick="openItemModal('${o.kind}',${o.idx})"`:''}><div><div class="t">${esc(o.name)}</div><div class="s">${o.g==='stories'?'Trend Story':o.g==='packaging'?'Packaging':'Key Item'}</div></div></div>`).join('');
 }
-function openTripModal(fi){
+let RPT_SCROLL=0;
+function tripBack(ri){ openReportModal(ri); const m=document.getElementById('modalOverlay'); requestAnimationFrame(()=>{m.scrollTop=RPT_SCROLL;}); }
+function openTripModal(fi,back){
   const t=tripItems[fi]; if(!t) return;
+  const m0=document.getElementById('modalOverlay'); if(back!=null) RPT_SCROLL=m0.scrollTop;
   const also=SIGNALS.filter(s=>s.items.includes(t));
   const rl=reverseLinks(t);
   const overview=`<div class="m-meta-row"><span class="tag market">${t.market}</span><span class="tag cat">${esc(t.report)}</span>${t.cat?`<span class="tag cat">${t.cat}</span>`:''}</div>
    ${t.desc?`<p class="m-desc">${esc(t.desc)}</p>`:`<p class="m-desc empty">No written description in the source report. Photos only.</p>`}
    ${also.length?`<div class="rep-group">Also seen in</div>${also.map(s=>`<div style="font-size:13px;margin-bottom:6px">${s.name}: ${s.markets.map(m=>`<span class="tag market">${m}</span>`).join(' ')}</div>`).join('')}`:''}
    ${rl.length?`<div class="rep-group">Related deck trends</div>${rl.map(r=>`<div class="ev-row" onclick="openItemModal('${r.kind}',${r.idx})"><div><div class="t">${esc(r.name)}</div><div class="s">${r.kind==='micro'?'Micro Trend Drop':r.kind==='materials'?'Material':'Trend Story'}</div></div></div>`).join('')}`:''}`;
-  document.getElementById('modalBody').innerHTML=`<button class="close-btn" onclick="closeModal()">&times;</button><h3 class="m-title">${esc(t.name)}</h3>${(t.rid||'').indexOf('cs_')===0?`<div class="m-meta-row"><span class="tag market">${esc(t.report)}</span>${t.cat?`<span class="tag cat">${esc(t.cat)}</span>`:''}</div>${(t.desc||'').split('\n\n').filter(Boolean).map(p=>`<p class="m-desc">${esc(p)}</p>`).join('')}`:''}${galleryHTML(t.gallery)}${(t.rid||'').indexOf('cs_')===0?csRelated(t):''}`;
+  document.getElementById('modalBody').innerHTML=`<button class="close-btn" onclick="closeModal()">&times;</button>${back!=null&&tripReports[back]?`<button class="back-btn" onclick="tripBack(${back})">&larr; Back to ${esc(tripReports[back].title)}</button>`:''}<h3 class="m-title">${esc(t.name)}</h3>${(t.rid||'').indexOf('cs_')===0?`<div class="m-meta-row"><span class="tag market">${esc(t.report)}</span>${t.cat?`<span class="tag cat">${esc(t.cat)}</span>`:''}</div>${(t.desc||'').split('\n\n').filter(Boolean).map(p=>`<p class="m-desc">${esc(p)}</p>`).join('')}`:''}${galleryHTML(t.gallery)}${(t.rid||'').indexOf('cs_')===0?csRelated(t):''}`;
   document.getElementById('modalOverlay').classList.add('open');
+  m0.scrollTop=0;
 }
 function openReportModal(ri){
   const r=tripReports[ri]; if(!r) return;
   const groups=['Cross-Store Themes','Key Item','Design Details','Highlights','Gifting','Product','Packaging','Color','Display & Merchandising'];
   const body=groups.map(g=>{
     const its=r.items.filter(i=>i.cat===g); if(!its.length) return '';
-    return `<div class="rep-group">${g==='Key Item'?'Key Items':g}</div>`+its.map(i=>`<div class="ev-row" onclick="openTripModal(${i.fi})"><img src="${i.gallery[0]?i.gallery[0].img:''}" alt=""><div><div class="t">${esc(i.name)}</div><div class="s">${i.gallery.length} photos</div></div></div>`).join('');
+    return `<div class="rep-group">${g==='Key Item'?'Key Items':g}</div>`+its.map(i=>`<div class="ev-row" onclick="openTripModal(${i.fi},${ri})"><img src="${i.gallery[0]?i.gallery[0].img:''}" alt=""><div><div class="t">${esc(i.name)}</div><div class="s">${i.gallery.length} photos</div></div></div>`).join('');
   }).join('');
   document.getElementById('modalBody').innerHTML=`<button class="close-btn" onclick="closeModal()">&times;</button>
    <div class="rep-head"><img src="${r.cover}" alt=""><div><h3 class="m-title" style="padding-right:30px">${esc(r.title)}</h3><div class="m-meta-row"><span class="tag market">${r.market}</span><span class="tag cat">${r.date}</span></div><p class="m-note">${r.items.length} items &middot; ${r.items.reduce((a,i)=>a+i.gallery.length,0)} photos. Click an item to see its photos and notes.</p></div></div>${r.summary?`<div class="cs-summary">${r.summary.split('\n\n').map(p=>`<p class="m-desc">${esc(p)}</p>`).join('')}</div>`:''}${body}`;
