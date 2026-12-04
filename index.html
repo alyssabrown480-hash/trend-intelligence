@@ -1731,7 +1731,8 @@ const tripReports = [
     const ck=String(r.cover||'').split('#trip-')[1]; if(ck&&map[ck]){ swap.set(r.cover,map[ck]); r.cover=map[ck]; }
     r.items.forEach(it=>(it.gallery||[]).forEach(fix));
   });
-  const apply=()=>document.querySelectorAll('img').forEach(im=>{ const s=im.getAttribute('src'); if(swap.has(s)) im.setAttribute('src',swap.get(s)); });
+  const apply=()=>{ document.querySelectorAll('img').forEach(im=>{ const s=im.getAttribute('src'); if(swap.has(s)) im.setAttribute('src',swap.get(s)); });
+    document.querySelectorAll('[data-bg]').forEach(el=>{ const s=el.getAttribute('data-bg'); if(swap.has(s)){ el.setAttribute('data-bg',swap.get(s)); el.style.backgroundImage="url('"+swap.get(s)+"')"; } }); };
   apply();
   new MutationObserver(apply).observe(document.body,{childList:true,subtree:true});
 })();
@@ -2502,11 +2503,13 @@ function repPlace(r){ return r.place||r.market; }
 function renderRetail(){
   const stores=[...new Set(tripReports.map(repStore))].filter(x=>x!=='Market Recap'&&x!=='All Stores');
   const places=[...new Set(tripReports.map(repPlace))];
-  const cards=tripReports.map((r,ri)=>`<div class="card rep-card" data-store="${esc(repStore(r))}" data-place="${esc(repPlace(r))}" onclick="openReportModal(${ri})"><div class="thumb"><img src="${r.cover}" alt="${esc(r.title)}"></div>
+  const batch=r=>{ const m=/^cs(\d*)_/.exec(r.id||''); return m?(m[1]?+m[1]:1):0; };
+  const order=tripReports.map((r,ri)=>ri).sort((a,b)=>batch(tripReports[b])-batch(tripReports[a])||a-b);
+  const cards=order.map(ri=>[tripReports[ri],ri]).map(([r,ri])=>`<div class="card rep-card" data-store="${esc(repStore(r))}" data-place="${esc(repPlace(r))}" onclick="openReportModal(${ri})"><div class="thumb"><img src="${r.cover}" alt="${esc(r.title)}"></div>
     <div class="body"><div class="name">${esc(r.title)}</div><div class="sub">${r.date}</div><div class="meta"><span class="tag market">${r.market}</span><span class="tag cat">${r.kind}</span></div>
     <p class="desc">${r.items.length} items &middot; ${r.items.reduce((a,i)=>a+i.gallery.length,0)} photos</p></div></div>`).join('');
   const bar=(lbl,key,vals)=>`<div class="season-filter rw-filter" data-key="${key}"><span class="filter-lbl">${lbl}</span><button class="chip active" data-v="" onclick="retailFilter(this)">All</button>${vals.map(v=>`<button class="chip" data-v="${esc(v)}" onclick="retailFilter(this)">${esc(v)}</button>`).join('')}</div>`;
-  return `<div class="page-head"><div class="eyebrow">Retail Watch</div><h2>Retail Watch</h2><p>Market recaps from the September 2026 Asia trip and US comp shops. Open a report to browse every item and photo.</p></div>${bar('Store','store',stores)}${bar('Place','place',places)}<div class="grid" id="retail-grid">${cards}</div>`;
+  return `<div class="page-head"><div class="eyebrow">Retail Watch</div><h2>Retail Watch</h2><p>Comp shops and market recaps, newest first. Open a report to browse every item and photo.</p></div>${bar('Store','store',stores)}${bar('Place','place',places)}<div class="grid" id="retail-grid">${cards}</div>`;
 }
 function retailFilter(btn){
   const bar=btn.closest('.rw-filter'); bar.querySelectorAll('.chip').forEach(c=>c.classList.toggle('active',c===btn));
@@ -3378,9 +3381,19 @@ function nxImgsOf(x){
   (x.sections||[]).forEach(s=>{ push(s.gallery); push(s.steps); (s.rows||[]).forEach(r=>push(r.gallery)); (s.groups||[]).forEach(g=>push(g.gallery)); });
   return out;
 }
+/* Main page banner for the latest Retail Watch upload. Change rid/eyebrow/title/desc for the next upload. */
+const HERO_FEATURE={rid:'cs4_themes',eyebrow:'Just added · Retail Watch · 12.2.26',title:'New York City Comp Shop',
+ desc:'28 stores in one day. Bag charms that carry scent, lip balm and mirrors, charm countdowns and blind boxes, packaging made to keep, and crystal fringe at every price.'};
+function nxFeatureSlide(){
+  const ri=tripReports.findIndex(r=>r.id===HERO_FEATURE.rid); if(ri<0) return null;
+  const r=tripReports[ri]; const imgs=r.items.map(it=>it.gallery[0]&&it.gallery[0].img).filter(Boolean);
+  return {kind:'report',ri,eyebrow:HERO_FEATURE.eyebrow,title:HERO_FEATURE.title,desc:HERO_FEATURE.desc,imgs};
+}
 function nxSlides(){
-  const s=nxNewest().slice(0,6).map(o=>({kind:o.kind,i:o.i,eyebrow:'Just added · '+o.type+' · '+(o.x.tagLabel||seasonLabel(o.x.season)),title:o.x.name,desc:o.x.desc||'',imgs:nxImgsOf(o.x)}));
+  const f=nxFeatureSlide();
+  const s=nxNewest().slice(0,f?5:6).map(o=>({kind:o.kind,i:o.i,eyebrow:'Just added · '+o.type+' · '+(o.x.tagLabel||seasonLabel(o.x.season)),title:o.x.name,desc:o.x.desc||'',imgs:nxImgsOf(o.x)}));
   if(RW_STATIC.length) s.splice(Math.min(1,s.length),0,{kind:'runway',eyebrow:'Just added · Runway',title:'Runway Library',desc:RW_STATIC.length+' runway looks from the latest decks, sorted by the materials and silhouettes of their jewelry and accessories.',imgs:RW_STATIC.map(r=>r.img).filter(p=>!nxIsPH(p))});
+  if(f) s.unshift(f);
   return s;
 }
 let NX_HERO_I=0, NX_HERO_PAUSE=false;
@@ -3389,11 +3402,11 @@ function nxHeroHTML(){
   NX_HERO_I=0;
   const slide=(s,n)=>{
     let im=s.imgs.slice(0,6); while(im.length&&im.length<6) im=im.concat(im).slice(0,6);
-    const open=s.kind==='runway'?"go('runway')":`openItemModal('${s.kind}',${s.i})`;
+    const open=s.kind==='runway'?"go('runway')":s.kind==='report'?`openReportModal(${s.ri})`:`openItemModal('${s.kind}',${s.i})`;
     const d=s.desc.length>210?s.desc.slice(0,207).replace(/\s+\S*$/,'')+'…':s.desc;
     return `<div class="hero2 nx-slide${n?'':' on'}"><div class="h-copy"><div class="eyebrow">${esc(s.eyebrow)}</div><h2><span class="live-dot"></span>${esc(s.title)}</h2><p>${esc(d)}</p>
-      <div class="h-cta"><button onclick="${open}">${s.kind==='runway'?'Open Runway':'Open Report'}</button><button class="ghost" onclick="go('stories')">Explore Trend Stories</button></div></div>
-      <div class="h-mosaic">${im.map(p=>`<div style="background-image:url('${p}')"></div>`).join('')}</div></div>`;
+      <div class="h-cta"><button onclick="${open}">${s.kind==='runway'?'Open Runway':'Open Report'}</button>${s.kind==='report'?`<button class="ghost" onclick="go('retail')">Open Retail Watch</button>`:`<button class="ghost" onclick="go('stories')">Explore Trend Stories</button>`}</div></div>
+      <div class="h-mosaic">${im.map(p=>`<div data-bg="${p}" style="background-image:url('${p}')"></div>`).join('')}</div></div>`;
   };
   return `<div class="nx-hero" onmouseenter="NX_HERO_PAUSE=true" onmouseleave="NX_HERO_PAUSE=false">${sl.map(slide).join('')}
     <div class="nx-dots">${sl.map((s,n)=>`<button class="${n?'':'on'}" aria-label="Show ${esc(s.title)}" onclick="nxHeroShow(${n})"></button>`).join('')}</div></div>`;
